@@ -6,7 +6,8 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class ThresholdConfig:
     """Hysteresis threshold pair for a continuous metric (e.g. cpu_percent)."""
-    alert_threshold: float    # value >= this → in breach
+
+    alert_threshold: float  # value >= this → in breach
     resolve_threshold: float  # value <  this → cleared (must be < alert_threshold)
 
     def __post_init__(self) -> None:

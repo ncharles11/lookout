@@ -47,9 +47,6 @@ class PgMetricRepository(MetricRepository):
         metrics: list[AgentMetric],
     ) -> None:
         """Persist a batch of agent metrics as one metric row each."""
-        rows = [
-            (batch_time, service_id, m.name, m.value, json.dumps(m.labels))
-            for m in metrics
-        ]
+        rows = [(batch_time, service_id, m.name, m.value, json.dumps(m.labels)) for m in metrics]
         async with self._pool.acquire() as conn:
             await conn.executemany(_INSERT_METRIC, rows)

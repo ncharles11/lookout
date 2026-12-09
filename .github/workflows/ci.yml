@@ -1,0 +1,182 @@
+# App pipeline (drydock architecture §7): lint/types/tests -> native arm64
+# builds of the two images (backend, frontend) -> Trivy (fixable CRITICAL
+# blocks, scanned BEFORE push) -> push by SHA -> GitHub App commit of both
+# image digests to drydock-gitops. No QEMU, no :latest.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  APP: lookout
+  GITOPS_REPO: drydock-gitops
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm   # native ARM64, free for public repos
+    permissions:
+      contents: read
+      packages: write
+    services:
+      # Real PostgreSQL + TimescaleDB for the integration tests
+      # (leader election, LISTEN/NOTIFY, migrations).
+      timescaledb:
+        image: timescale/timescaledb:2.24.0-pg17@sha256:8ab414f7f73fd47dfa643097f1a753e2ac009c70fcb0de5717d0e79d21e7b7d6
+        env:
+          POSTGRES_DB: lookout
+          POSTGRES_USER: lookout
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lookout -d lookout"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"   # same as the runtime image
+
+      - name: Install backend dependencies and dev tools
+        working-directory: backend
+        run: pip install -r requirements.txt -r requirements-dev.txt "ruff==0.17.6" "mypy==2.4.1"
+
+      - name: Lint and format (ruff.toml)
+        working-directory: backend
+        run: |
+          ruff check app tests
+          ruff format --check app tests
+
+      - name: Type check
+        working-directory: backend
+        run: mypy app --ignore-missing-imports --strict
+
+      - name: Unit and integration tests
+        working-directory: backend
+        env:
+          LOOKOUT_TEST_DATABASE_URL: postgresql://lookout:ci-only@localhost:5432/lookout
+        run: pytest -q
+
+      - name: Image references
+        id: ref
+        run: |
+          owner="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
+          echo "backend=ghcr.io/${owner}/${APP}-backend" >> "$GITHUB_OUTPUT"
+          echo "frontend=ghcr.io/${owner}/${APP}-frontend" >> "$GITHUB_OUTPUT"
+          echo "tag=sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build backend linux/arm64 (not pushed yet)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          platforms: linux/arm64
+          load: true
+          push: false
+          tags: ${{ steps.ref.outputs.backend }}:${{ steps.ref.outputs.tag }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build frontend linux/arm64 (next build type-checks the code)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: frontend
+          platforms: linux/arm64
+          load: true
+          push: false
+          tags: ${{ steps.ref.outputs.frontend }}:${{ steps.ref.outputs.tag }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Trivy gate, backend (fixable CRITICAL only)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ steps.ref.outputs.backend }}:${{ steps.ref.outputs.tag }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore
+
+      - name: Trivy gate, frontend (fixable CRITICAL only)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ steps.ref.outputs.frontend }}:${{ steps.ref.outputs.tag }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore
+
+      - name: Log in to GHCR
+        if: github.event_name == 'push'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push both images by SHA and read the digests
+        if: github.event_name == 'push'
+        id: push
+        run: |
+          for c in backend frontend; do
+            [ "$c" = backend ] && img="${{ steps.ref.outputs.backend }}" || img="${{ steps.ref.outputs.frontend }}"
+            docker push "${img}:${{ steps.ref.outputs.tag }}"
+            digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${img}:${{ steps.ref.outputs.tag }}" | cut -d@ -f2)"
+            echo "${c}=${digest}" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Mint a short-lived token scoped to drydock-gitops
+        if: github.event_name == 'push'
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.GITOPS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.GITOPS_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ env.GITOPS_REPO }}
+          permission-contents: write
+
+      - name: Check out drydock-gitops
+        if: github.event_name == 'push'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/${{ env.GITOPS_REPO }}
+          token: ${{ steps.app-token.outputs.token }}
+          path: gitops
+
+      - name: Install kustomize v5.8.3
+        if: github.event_name == 'push'
+        run: |
+          curl -fsSL https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.8.3/kustomize_v5.8.3_linux_arm64.tar.gz \
+            | sudo tar -xz -C /usr/local/bin kustomize
+
+      - name: Commit both digests in one commit (retry on non-fast-forward)
+        if: github.event_name == 'push'
+        working-directory: gitops/apps/${{ env.APP }}/app/overlays/prod
+        env:
+          BACKEND: ${{ steps.ref.outputs.backend }}
+          FRONTEND: ${{ steps.ref.outputs.frontend }}
+          BACKEND_DIGEST: ${{ steps.push.outputs.backend }}
+          FRONTEND_DIGEST: ${{ steps.push.outputs.frontend }}
+        run: |
+          git config user.name "gitops-bot[bot]"
+          git config user.email "gitops-bot[bot]@users.noreply.github.com"
+          kustomize edit set image \
+            "${BACKEND}=${BACKEND}@${BACKEND_DIGEST}" \
+            "${FRONTEND}=${FRONTEND}@${FRONTEND_DIGEST}"
+          git commit -am "chore(${APP}): deploy ${GITHUB_SHA::7}"
+          for attempt in 1 2 3 4 5; do
+            git push && exit 0
+            echo "push rejected (attempt ${attempt}), rebasing"
+            git pull --rebase
+            sleep $((attempt * 2))
+          done
+          echo "could not push after 5 attempts"; exit 1

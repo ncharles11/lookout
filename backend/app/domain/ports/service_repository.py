@@ -43,7 +43,7 @@ class ServiceRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    async def get_by_id(self, service_id: UUID) -> "Service | None":
+    async def get_by_id(self, service_id: UUID) -> Service | None:
         """Fetch a service by primary key, including its window state."""
         raise NotImplementedError
 
@@ -51,10 +51,10 @@ class ServiceRepository(ABC):
     async def update_alert_state(
         self,
         service_id: UUID,
-        new_state: "ServiceState",
+        new_state: ServiceState,
         consecutive_failures: int,
         consecutive_successes: int,
-        failure_start: "datetime | None",
+        failure_start: datetime | None,
     ) -> None:
         """Atomically update state + anti-flapping counters."""
         raise NotImplementedError
@@ -63,7 +63,7 @@ class ServiceRepository(ABC):
     async def fetch_locked_and_apply(
         self,
         service_id: UUID,
-        compute: Callable[["Service"], AlertStateUpdate],
+        compute: Callable[[Service], AlertStateUpdate],
     ) -> AlertStateUpdate | None:
         """
         Atomically within one asyncpg transaction:

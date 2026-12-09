@@ -87,7 +87,5 @@ async def test_prober_allows_private_target_when_configured(
         return "probed"
 
     monkeypatch.setattr(HttpTcpProber, "_probe_http", fake_http)
-    result = await HttpTcpProber(allow_private_targets=True).probe(
-        _service("http://10.0.0.5/")
-    )
+    result = await HttpTcpProber(allow_private_targets=True).probe(_service("http://10.0.0.5/"))
     assert result == "probed" and called == ["http://10.0.0.5/"]

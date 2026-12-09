@@ -64,6 +64,4 @@ async def push_metrics(
     window_cfg: Annotated[WindowConfig, Depends(get_window_config)],
 ) -> None:
     """Receive a metric batch from a remote agent."""
-    await ingest_push_metrics(
-        batch, metric_repo, service_repo, notifier, publisher, window_cfg
-    )
+    await ingest_push_metrics(batch, metric_repo, service_repo, notifier, publisher, window_cfg)

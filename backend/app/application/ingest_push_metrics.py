@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import timezone
+from datetime import UTC
 
 from app.application.evaluate_alerts import evaluate_alerts
 from app.domain.alerting.sliding_window import WindowConfig
@@ -29,7 +29,7 @@ async def ingest_push_metrics(
 
     alive_obs = Observation(
         service_id=service.id,
-        time=batch.timestamp.replace(tzinfo=timezone.utc)
+        time=batch.timestamp.replace(tzinfo=UTC)
         if batch.timestamp.tzinfo is None
         else batch.timestamp,
         latency_ms=-1.0,

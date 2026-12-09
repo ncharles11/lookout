@@ -4,7 +4,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
-from app.domain.alerting.events import AlertEvent, AlertFired, AlertResolved, StateChanged
+from app.domain.alerting.events import (
+    AlertEvent,
+    AlertFired,
+    AlertResolved,
+    StateChanged,
+)
 from app.domain.alerting.sliding_window import (
     WindowConfig,
     WindowState,
@@ -27,6 +32,7 @@ class TransitionResult:
 @dataclass(frozen=True)
 class AlertStateUpdate:
     """Flattened FSM output consumed by the repository's atomic callback."""
+
     new_state: ServiceState
     consecutive_failures: int
     consecutive_successes: int

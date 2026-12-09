@@ -50,7 +50,10 @@ def _configured(settings: Settings) -> tuple[str, str]:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Authentication is not configured (ADMIN_PASSWORD, JWT_SECRET)",
         )
-    return settings.ADMIN_PASSWORD.get_secret_value(), settings.JWT_SECRET.get_secret_value()
+    return (
+        settings.ADMIN_PASSWORD.get_secret_value(),
+        settings.JWT_SECRET.get_secret_value(),
+    )
 
 
 def issue_token(settings: Settings, now: float | None = None) -> str:

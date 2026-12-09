@@ -66,9 +66,7 @@ class ProbeScheduler:
             return
         self._probed.add(service.id)
         self._tasks.append(
-            asyncio.create_task(
-                self._run_loop(service), name=f"probe-loop:{service.id}"
-            )
+            asyncio.create_task(self._run_loop(service), name=f"probe-loop:{service.id}")
         )
 
     async def add_service_by_id(self, service_id: object) -> None:
@@ -90,9 +88,7 @@ class ProbeScheduler:
         if service.id in self._probed:
             return
         self._spawn(service)
-        logger.info(
-            "Hot-added probe loop for service %s (%s)", service.name, service.id
-        )
+        logger.info("Hot-added probe loop for service %s (%s)", service.name, service.id)
 
     async def _run_loop(self, service: Service) -> None:
         """Probe a service forever, sleeping ``interval_s`` between cycles."""

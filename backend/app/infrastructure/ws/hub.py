@@ -6,7 +6,12 @@ from typing import Any
 
 from fastapi import WebSocket
 
-from app.domain.alerting.events import AlertEvent, AlertFired, AlertResolved, StateChanged
+from app.domain.alerting.events import (
+    AlertEvent,
+    AlertFired,
+    AlertResolved,
+    StateChanged,
+)
 from app.domain.ports.event_publisher import EventPublisher
 
 logger = logging.getLogger("lookout.ws.hub")
@@ -64,7 +69,11 @@ class WebSocketHub(EventPublisher):
                 "fired_at": event.fired_at.isoformat(),
             }
         if isinstance(event, AlertResolved):
-            return {**base, "new_state": "RESOLVED", "resolved_at": event.resolved_at.isoformat()}
+            return {
+                **base,
+                "new_state": "RESOLVED",
+                "resolved_at": event.resolved_at.isoformat(),
+            }
         if isinstance(event, StateChanged):
             return {
                 **base,

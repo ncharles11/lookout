@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
-
-import pytest
 
 from app.domain.alerting.events import AlertFired, AlertResolved, StateChanged
 from app.domain.alerting.sliding_window import WindowConfig, WindowState
@@ -14,7 +12,7 @@ from app.domain.models import ServiceState
 
 SERVICE_ID: UUID = uuid4()
 SERVICE_NAME = "test-svc"
-T0 = datetime(2025, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+T0 = datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
 DEFAULT_CFG = WindowConfig(
     consecutive_failures_to_alert=3,
     failure_duration_s=60.0,
@@ -22,16 +20,58 @@ DEFAULT_CFG = WindowConfig(
 )
 
 
-def fail(state: ServiceState, window: WindowState, cfg: WindowConfig = DEFAULT_CFG, now: datetime = T0) -> ...:
-    return transition(SERVICE_ID, SERVICE_NAME, state, is_breach=True,  is_cleared=False, window=window, cfg=cfg, now=now)
+def fail(
+    state: ServiceState,
+    window: WindowState,
+    cfg: WindowConfig = DEFAULT_CFG,
+    now: datetime = T0,
+) -> ...:
+    return transition(
+        SERVICE_ID,
+        SERVICE_NAME,
+        state,
+        is_breach=True,
+        is_cleared=False,
+        window=window,
+        cfg=cfg,
+        now=now,
+    )
 
 
-def ok(state: ServiceState, window: WindowState, cfg: WindowConfig = DEFAULT_CFG, now: datetime = T0) -> ...:
-    return transition(SERVICE_ID, SERVICE_NAME, state, is_breach=False, is_cleared=True,  window=window, cfg=cfg, now=now)
+def ok(
+    state: ServiceState,
+    window: WindowState,
+    cfg: WindowConfig = DEFAULT_CFG,
+    now: datetime = T0,
+) -> ...:
+    return transition(
+        SERVICE_ID,
+        SERVICE_NAME,
+        state,
+        is_breach=False,
+        is_cleared=True,
+        window=window,
+        cfg=cfg,
+        now=now,
+    )
 
 
-def hysteresis(state: ServiceState, window: WindowState, cfg: WindowConfig = DEFAULT_CFG, now: datetime = T0) -> ...:
-    return transition(SERVICE_ID, SERVICE_NAME, state, is_breach=False, is_cleared=False, window=window, cfg=cfg, now=now)
+def hysteresis(
+    state: ServiceState,
+    window: WindowState,
+    cfg: WindowConfig = DEFAULT_CFG,
+    now: datetime = T0,
+) -> ...:
+    return transition(
+        SERVICE_ID,
+        SERVICE_NAME,
+        state,
+        is_breach=False,
+        is_cleared=False,
+        window=window,
+        cfg=cfg,
+        now=now,
+    )
 
 
 def has_event(result, event_type: type) -> bool:
@@ -39,6 +79,7 @@ def has_event(result, event_type: type) -> bool:
 
 
 # ── Test 1: Quick recovery — single failure then success, NO AlertFired ─────
+
 
 class TestQuickRecovery:
     def test_single_failure_moves_to_warning(self):
@@ -54,7 +95,7 @@ class TestQuickRecovery:
         assert has_event(r2, StateChanged)
 
     def test_two_failures_then_success_no_alert(self):
-        r1 = fail(ServiceState.UP,      WindowState())
+        r1 = fail(ServiceState.UP, WindowState())
         r2 = fail(ServiceState.WARNING, r1.new_window)
         assert r2.new_state is ServiceState.WARNING
         assert not has_event(r2, AlertFired)
@@ -66,9 +107,10 @@ class TestQuickRecovery:
 
 # ── Test 2: Confirmed failure — UP → WARNING → CRITICAL, AlertFired ─────────
 
+
 class TestConfirmedFailure:
     def test_three_consecutive_failures_trigger_critical(self):
-        r1 = fail(ServiceState.UP,      WindowState())
+        r1 = fail(ServiceState.UP, WindowState())
         assert r1.new_state is ServiceState.WARNING
 
         r2 = fail(ServiceState.WARNING, r1.new_window)
@@ -119,6 +161,7 @@ class TestConfirmedFailure:
 
 # ── Test 3: Hysteresis — oscillation between thresholds does not spam ───────
 
+
 class TestHysteresis:
     def test_hysteresis_zone_freezes_counters_and_state(self):
         state = ServiceState.CRITICAL
@@ -161,8 +204,8 @@ class TestHysteresis:
             consecutive_successes_to_resolve=1,
         )
         # Reach CRITICAL (2 failures with fast_cfg)
-        r1 = fail(ServiceState.UP,      WindowState(), cfg=fast_cfg)
-        r2 = fail(ServiceState.WARNING,  r1.new_window, cfg=fast_cfg)
+        r1 = fail(ServiceState.UP, WindowState(), cfg=fast_cfg)
+        r2 = fail(ServiceState.WARNING, r1.new_window, cfg=fast_cfg)
         assert r2.new_state is ServiceState.CRITICAL
         assert has_event(r2, AlertFired)
 

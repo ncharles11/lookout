@@ -104,9 +104,7 @@ class PgServiceRepository(ServiceRepository):
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(query, f"agent:{agent_id}", agent_id)
         if row is None:
-            raise RuntimeError(
-                f"Failed to upsert push service for agent {agent_id}"
-            )
+            raise RuntimeError(f"Failed to upsert push service for agent {agent_id}")
         return self._to_domain(row)
 
     async def get_by_id(self, service_id: UUID) -> Service | None:
@@ -146,19 +144,18 @@ class PgServiceRepository(ServiceRepository):
         service_id: UUID,
         compute: Callable[[Service], AlertStateUpdate],
     ) -> AlertStateUpdate | None:
-        async with self._pool.acquire() as conn:
-            async with conn.transaction():
-                row = await conn.fetchrow(_SELECT_LOCKED, service_id)
-                if row is None:
-                    return None
-                service = self._to_domain(row)
-                update = compute(service)  # synchronous FSM — safe inside transaction
-                await conn.execute(
-                    _UPDATE_ALERT,
-                    update.new_state.value,
-                    update.consecutive_failures,
-                    update.consecutive_successes,
-                    update.failure_start,
-                    service_id,
-                )
+        async with self._pool.acquire() as conn, conn.transaction():
+            row = await conn.fetchrow(_SELECT_LOCKED, service_id)
+            if row is None:
+                return None
+            service = self._to_domain(row)
+            update = compute(service)  # synchronous FSM — safe inside transaction
+            await conn.execute(
+                _UPDATE_ALERT,
+                update.new_state.value,
+                update.consecutive_failures,
+                update.consecutive_successes,
+                update.failure_start,
+                service_id,
+            )
         return update

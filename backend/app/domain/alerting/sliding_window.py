@@ -7,6 +7,7 @@ from datetime import datetime
 @dataclass(frozen=True)
 class WindowConfig:
     """Configures anti-flapping thresholds for the sliding window."""
+
     consecutive_failures_to_alert: int = 3
     failure_duration_s: float = 60.0
     consecutive_successes_to_resolve: int = 2
@@ -15,6 +16,7 @@ class WindowConfig:
 @dataclass(frozen=True)
 class WindowState:
     """Immutable snapshot of the anti-flapping counter state for a single service."""
+
     consecutive_failures: int = 0
     consecutive_successes: int = 0
     failure_start: datetime | None = None
@@ -39,7 +41,10 @@ def after_success(state: WindowState) -> WindowState:
 
 
 def freeze_window(state: WindowState) -> WindowState:
-    """Neither failure nor recovery: hysteresis zone. Reset success counter, keep failure tracking."""
+    """Neither failure nor recovery: hysteresis zone.
+
+    Reset the success counter, keep failure tracking.
+    """
     return WindowState(
         consecutive_failures=state.consecutive_failures,
         consecutive_successes=0,

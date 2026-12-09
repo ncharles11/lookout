@@ -65,7 +65,7 @@ async def dashboard_ws(
         while True:
             try:
                 await asyncio.wait_for(websocket.receive_text(), timeout=30.0)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 await websocket.send_text('{"type":"ping"}')
     except WebSocketDisconnect:
         pass

@@ -82,9 +82,7 @@ class LeaderElector:
                 conn = await self._connect()
                 while True:
                     if not self.is_leader:
-                        got = await conn.fetchval(
-                            "SELECT pg_try_advisory_lock($1)", self._lock_key
-                        )
+                        got = await conn.fetchval("SELECT pg_try_advisory_lock($1)", self._lock_key)
                         if got:
                             self.is_leader = True
                             logger.info("Elected leader: starting the probe scheduler")
@@ -131,13 +129,15 @@ class PgEventBus(EventPublisher):
         await self._pool.execute("SELECT pg_notify($1, $2)", EVENTS_CHANNEL, payload)
 
     async def notify_service_added(self, service_id: UUID) -> None:
-        await self._pool.execute(
-            "SELECT pg_notify($1, $2)", SERVICES_CHANNEL, str(service_id)
-        )
+        await self._pool.execute("SELECT pg_notify($1, $2)", SERVICES_CHANNEL, str(service_id))
 
     # -- listening --------------------------------------------------------
     def start(self) -> None:
         self._task = asyncio.create_task(self._run(), name="event-bus")
+
+    @property
+    def ready(self) -> bool:
+        return self._ready.is_set()
 
     async def wait_ready(self, timeout: float) -> None:
         await asyncio.wait_for(self._ready.wait(), timeout)

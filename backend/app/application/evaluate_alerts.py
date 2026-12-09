@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
-from app.domain.alerting.events import AlertFired, AlertResolved, StateChanged
+from app.domain.alerting.events import AlertFired, AlertResolved
 from app.domain.alerting.sliding_window import WindowConfig, WindowState
 from app.domain.alerting.state_machine import AlertStateUpdate, transition
 from app.domain.models import Observation, Service
@@ -25,11 +25,7 @@ async def evaluate_alerts(
     window_cfg: WindowConfig,
 ) -> None:
     """Orchestrate the anti-flapping FSM — atomically locked against concurrent probes."""
-    now = (
-        observation.time
-        if observation.time.tzinfo is not None
-        else datetime.now(timezone.utc)
-    )
+    now = observation.time if observation.time.tzinfo is not None else datetime.now(UTC)
     is_breach = not observation.is_up
     is_cleared = observation.is_up
 
@@ -68,7 +64,9 @@ async def evaluate_alerts(
         if isinstance(event, AlertFired):
             logger.warning(
                 "ALERT FIRED — %s: %s → %s",
-                service_name, event.previous_state.value, event.new_state.value,
+                service_name,
+                event.previous_state.value,
+                event.new_state.value,
             )
             await notifier.send_alert(event)
         elif isinstance(event, AlertResolved):

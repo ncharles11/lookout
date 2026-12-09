@@ -88,19 +88,13 @@ def test_protected_routes_need_a_token(client: TestClient) -> None:
     assert client.get("/api/v1/services/status").status_code == 401
     bad = {"Authorization": "Bearer not-a-jwt"}
     assert client.get("/api/v1/services/status", headers=bad).status_code == 401
-    assert (
-        client.post("/api/v1/config/services", json={}, headers=bad).status_code == 401
-    )
-    assert (
-        client.post("/api/v1/config/agents", json={"agent_id": "a"}).status_code == 401
-    )
+    assert client.post("/api/v1/config/services", json={}, headers=bad).status_code == 401
+    assert client.post("/api/v1/config/agents", json={"agent_id": "a"}).status_code == 401
 
 
 def test_status_with_token(client: TestClient) -> None:
     token = _login(client).json()["access_token"]
-    r = client.get(
-        "/api/v1/services/status", headers={"Authorization": f"Bearer {token}"}
-    )
+    r = client.get("/api/v1/services/status", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200 and r.json() == []
 
 
@@ -127,8 +121,6 @@ def test_websocket_requires_a_token(client: TestClient) -> None:
 
 def test_websocket_with_token_gets_a_snapshot(client: TestClient) -> None:
     token = _login(client).json()["access_token"]
-    with client.websocket_connect(
-        "/ws/v1/dashboard", subprotocols=[WS_SUBPROTOCOL, token]
-    ) as ws:
+    with client.websocket_connect("/ws/v1/dashboard", subprotocols=[WS_SUBPROTOCOL, token]) as ws:
         assert ws.accepted_subprotocol == WS_SUBPROTOCOL
         assert ws.receive_json() == {"type": "snapshot", "services": []}

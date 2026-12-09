@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 
@@ -29,7 +29,7 @@ class HttpTcpProber:
             if refused is not None:
                 return Observation(
                     service_id=service.id,
-                    time=datetime.now(timezone.utc),
+                    time=datetime.now(UTC),
                     latency_ms=-1.0,
                     status_code=None,
                     is_up=False,
@@ -42,7 +42,7 @@ class HttpTcpProber:
         # Defensive: unknown type is treated as a failed probe.
         return Observation(
             service_id=service.id,
-            time=datetime.now(timezone.utc),
+            time=datetime.now(UTC),
             latency_ms=-1.0,
             status_code=None,
             is_up=False,
@@ -59,13 +59,11 @@ class HttpTcpProber:
             expected = service.expected_status
             is_up = expected is None or response.status_code == expected
             error = (
-                None
-                if is_up
-                else f"Unexpected status {response.status_code} (expected {expected})"
+                None if is_up else f"Unexpected status {response.status_code} (expected {expected})"
             )
             return Observation(
                 service_id=service.id,
-                time=datetime.now(timezone.utc),
+                time=datetime.now(UTC),
                 latency_ms=latency_ms,
                 status_code=response.status_code,
                 is_up=is_up,
@@ -74,7 +72,7 @@ class HttpTcpProber:
         except Exception as exc:  # noqa: BLE001 - any failure means the target is down
             return Observation(
                 service_id=service.id,
-                time=datetime.now(timezone.utc),
+                time=datetime.now(UTC),
                 latency_ms=-1.0,
                 status_code=None,
                 is_up=False,
@@ -86,7 +84,7 @@ class HttpTcpProber:
         if parse_error is not None:
             return Observation(
                 service_id=service.id,
-                time=datetime.now(timezone.utc),
+                time=datetime.now(UTC),
                 latency_ms=-1.0,
                 status_code=None,
                 is_up=False,
@@ -103,7 +101,7 @@ class HttpTcpProber:
             latency_ms = (time.perf_counter() - started) * 1000.0
             return Observation(
                 service_id=service.id,
-                time=datetime.now(timezone.utc),
+                time=datetime.now(UTC),
                 latency_ms=latency_ms,
                 status_code=None,
                 is_up=True,
@@ -112,7 +110,7 @@ class HttpTcpProber:
         except Exception as exc:  # noqa: BLE001 - any failure means the target is down
             return Observation(
                 service_id=service.id,
-                time=datetime.now(timezone.utc),
+                time=datetime.now(UTC),
                 latency_ms=-1.0,
                 status_code=None,
                 is_up=False,

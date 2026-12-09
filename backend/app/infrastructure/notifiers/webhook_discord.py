@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 
 import httpx
 
@@ -9,8 +10,8 @@ from app.domain.ports.notifier import Notifier
 
 logger = logging.getLogger("lookout.notifiers.discord")
 
-_COLOR_CRITICAL = 0xE74C3C   # red
-_COLOR_RESOLVED = 0x2ECC71   # green
+_COLOR_CRITICAL = 0xE74C3C  # red
+_COLOR_RESOLVED = 0x2ECC71  # green
 
 
 class DiscordWebhookNotifier(Notifier):
@@ -30,8 +31,16 @@ class DiscordWebhookNotifier(Notifier):
                     ),
                     "color": _COLOR_CRITICAL,
                     "fields": [
-                        {"name": "Service ID", "value": str(event.service_id), "inline": True},
-                        {"name": "State",      "value": event.new_state.value,  "inline": True},
+                        {
+                            "name": "Service ID",
+                            "value": str(event.service_id),
+                            "inline": True,
+                        },
+                        {
+                            "name": "State",
+                            "value": event.new_state.value,
+                            "inline": True,
+                        },
                     ],
                     "footer": {"text": f"Fired at {event.fired_at.isoformat()}"},
                 }
@@ -47,7 +56,11 @@ class DiscordWebhookNotifier(Notifier):
                     "description": f"Service **{event.service_name}** has recovered.",
                     "color": _COLOR_RESOLVED,
                     "fields": [
-                        {"name": "Service ID", "value": str(event.service_id), "inline": True},
+                        {
+                            "name": "Service ID",
+                            "value": str(event.service_id),
+                            "inline": True,
+                        },
                     ],
                     "footer": {"text": f"Resolved at {event.resolved_at.isoformat()}"},
                 }
@@ -55,7 +68,7 @@ class DiscordWebhookNotifier(Notifier):
         }
         await self._post(payload)
 
-    async def _post(self, payload: dict[str, object]) -> None:
+    async def _post(self, payload: Mapping[str, object]) -> None:
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.post(self._url, json=payload)

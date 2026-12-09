@@ -24,8 +24,7 @@ def get_service_repository() -> ServiceRepository:
     once the concrete, pool-backed repository is available.
     """
     raise NotImplementedError(
-        "ServiceRepository dependency is not wired. "
-        "Override get_service_repository at startup."
+        "ServiceRepository dependency is not wired. Override get_service_repository at startup."
     )
 
 
@@ -34,9 +33,7 @@ def get_event_bus() -> PgEventBus:
     raise NotImplementedError("PgEventBus dependency not wired.")
 
 
-router = APIRouter(
-    prefix="/api/v1", tags=["services"], dependencies=[Depends(require_admin)]
-)
+router = APIRouter(prefix="/api/v1", tags=["services"], dependencies=[Depends(require_admin)])
 
 
 @router.post(
@@ -57,9 +54,7 @@ async def create_service(
     ):
         refused = await check_target(data.target, data.type.value)
         if refused is not None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=refused
-            )
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=refused)
     service = await repo.create(data)
     # The leader (possibly another replica) starts probing it.
     await event_bus.notify_service_added(service.id)
@@ -107,7 +102,5 @@ async def create_agent_key(
             key_hash,
         )
     if inserted is None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="agent_id already exists"
-        )
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="agent_id already exists")
     return AgentKeyCreated(agent_id=data.agent_id, api_key=api_key)

@@ -1,0 +1,2 @@
+# Trivy exceptions (drydock architecture §7.2). Justified, dated entries only.
+# Every entry: CVE ID, justification, owner, review date.

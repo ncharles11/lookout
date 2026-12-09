@@ -1,7 +1,8 @@
 """Multi-replica coordination against a real PostgreSQL.
 
 Run with a database, e.g. the docker-compose one:
-    LOOKOUT_TEST_DATABASE_URL=postgresql://lookout:...@localhost:5432/lookout pytest tests/integration
+    export LOOKOUT_TEST_DATABASE_URL=postgresql://lookout:...@localhost:5432/lookout
+    pytest tests/integration
 Skipped when the variable is not set.
 """
 
@@ -131,9 +132,7 @@ async def pool() -> AsyncIterator[asyncpg.Pool]:
     await p.close()
 
 
-def _bus(
-    pool: asyncpg.Pool, manager: ConnectionManager, added: list[UUID]
-) -> PgEventBus:
+def _bus(pool: asyncpg.Pool, manager: ConnectionManager, added: list[UUID]) -> PgEventBus:
     async def on_added(service_id: UUID) -> None:
         added.append(service_id)
 

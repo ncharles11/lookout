@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from uuid import UUID
 
 import asyncpg
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from typing_extensions import TypedDict
 
 from app.api import auth as auth_api
@@ -79,9 +80,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         publisher=publisher,
     )
     scheduler_ref.append(scheduler)
-    elector = LeaderElector(
-        connect, on_elected=scheduler.start, on_demoted=scheduler.stop
-    )
+    elector = LeaderElector(connect, on_elected=scheduler.start, on_demoted=scheduler.stop)
 
     app.dependency_overrides[services_api.get_service_repository] = lambda: service_repo
     app.dependency_overrides[services_api.get_event_bus] = lambda: publisher
@@ -115,7 +114,22 @@ def create_app() -> FastAPI:
     app.include_router(ws_api.router)
 
     @app.get("/health")
+    @app.get("/healthz")
     async def health() -> HealthResponse:
+        """Liveness: the process answers. Never checks the database."""
+        return {"status": "ok"}
+
+    @app.get("/readyz")
+    async def ready(response: Response) -> HealthResponse:
+        """Readiness: the database answers and the event bus is listening."""
+        try:
+            await asyncio.wait_for(get_pool().fetchval("SELECT 1"), timeout=2)
+            bus = getattr(app.state, "event_bus", None)
+            if bus is None or not bus.ready:
+                raise RuntimeError("event bus not listening")
+        except Exception:
+            response.status_code = 503
+            return {"status": "unavailable"}
         return {"status": "ok"}
 
     return app

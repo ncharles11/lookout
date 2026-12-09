@@ -35,9 +35,7 @@ async def check_target(target: str, kind: str) -> str | None:
     if not host:
         return f"Invalid target {target!r}: no host"
     try:
-        infos = await asyncio.get_running_loop().getaddrinfo(
-            host, None, type=socket.SOCK_STREAM
-        )
+        infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError as exc:
         return f"Cannot resolve {host!r}: {exc}"
     for info in infos:

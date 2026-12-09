@@ -1,0 +1,13 @@
+# Lint and format rules for the backend, used by CI and locally (an explicit
+# file so a user-level ruff config cannot change the result).
+target-version = "py311"
+line-length = 100
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+# str+Enum -> StrEnum changes str() of members: not worth the behaviour change.
+ignore = ["UP042"]
+
+[lint.flake8-bugbear]
+# FastAPI markers are evaluated once at import time by design.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Security", "fastapi.Query", "fastapi.Body"]
