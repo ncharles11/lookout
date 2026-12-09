@@ -13,7 +13,7 @@ from app.api.deps import _get_pool
 from app.config import Settings, get_settings
 from app.domain.models import Service, ServiceCreate, ServiceType
 from app.domain.ports.service_repository import ServiceRepository
-from app.infrastructure.prober.scheduler import ProbeScheduler
+from app.infrastructure.db.coordination import PgEventBus
 from app.infrastructure.prober.target_guard import check_target
 
 
@@ -29,12 +29,9 @@ def get_service_repository() -> ServiceRepository:
     )
 
 
-def get_scheduler() -> ProbeScheduler:
-    """Dependency provider for the probe scheduler.
-
-    Overridden at application startup via ``app.dependency_overrides``.
-    """
-    raise NotImplementedError("ProbeScheduler dependency not wired.")
+def get_event_bus() -> PgEventBus:
+    """Overridden at startup with the PostgreSQL event bus."""
+    raise NotImplementedError("PgEventBus dependency not wired.")
 
 
 router = APIRouter(
@@ -50,16 +47,22 @@ router = APIRouter(
 async def create_service(
     data: ServiceCreate,
     repo: Annotated[ServiceRepository, Depends(get_service_repository)],
-    scheduler: Annotated[ProbeScheduler, Depends(get_scheduler)],
+    event_bus: Annotated[PgEventBus, Depends(get_event_bus)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> Service:
-    """Register a new service to be monitored and start probing it live."""
-    if not settings.ALLOW_PRIVATE_TARGETS and data.type in (ServiceType.HTTP, ServiceType.TCP):
+    """Register a new service; the leader replica starts probing it."""
+    if not settings.ALLOW_PRIVATE_TARGETS and data.type in (
+        ServiceType.HTTP,
+        ServiceType.TCP,
+    ):
         refused = await check_target(data.target, data.type.value)
         if refused is not None:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=refused)
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=refused
+            )
     service = await repo.create(data)
-    await scheduler.add_service(service)
+    # The leader (possibly another replica) starts probing it.
+    await event_bus.notify_service_added(service.id)
     return service
 
 
@@ -104,5 +107,7 @@ async def create_agent_key(
             key_hash,
         )
     if inserted is None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="agent_id already exists")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="agent_id already exists"
+        )
     return AgentKeyCreated(agent_id=data.agent_id, api_key=api_key)

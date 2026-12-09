@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
+from uuid import UUID
 
+import asyncpg
 from fastapi import FastAPI
 from typing_extensions import TypedDict
 
@@ -13,6 +15,7 @@ from app.api.v1 import services as services_api
 from app.api.v1 import ws as ws_api
 from app.config import get_settings
 from app.domain.alerting.sliding_window import WindowConfig
+from app.infrastructure.db.coordination import LeaderElector, PgEventBus
 from app.infrastructure.db.repositories.pg_metric_repository import PgMetricRepository
 from app.infrastructure.db.repositories.pg_service_repository import PgServiceRepository
 from app.infrastructure.db.session import close_pool, get_pool, init_pool
@@ -20,7 +23,7 @@ from app.infrastructure.notifiers.noop_notifier import NoOpNotifier
 from app.infrastructure.notifiers.webhook_discord import DiscordWebhookNotifier
 from app.infrastructure.prober.http_tcp_prober import HttpTcpProber
 from app.infrastructure.prober.scheduler import ProbeScheduler
-from app.infrastructure.ws.hub import ConnectionManager, WebSocketHub
+from app.infrastructure.ws.hub import ConnectionManager
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("lookout")
@@ -52,9 +55,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         consecutive_successes_to_resolve=settings.ALERT_CONSECUTIVE_SUCCESSES,
     )
 
-    # WebSocket hub (singleton connection manager + publisher adapter)
+    # WebSocket clients of this replica; events reach them through the
+    # PostgreSQL event bus, whichever replica produced them.
     ws_manager = ConnectionManager()
-    publisher = WebSocketHub(ws_manager)
+
+    async def connect() -> asyncpg.Connection:
+        return await asyncpg.connect(dsn=settings.DATABASE_URL)
+
+    scheduler_ref: list[ProbeScheduler] = []
+
+    async def on_service_added(service_id: UUID) -> None:
+        await scheduler_ref[0].add_service_by_id(service_id)
+
+    publisher = PgEventBus(pool, connect, ws_manager, on_service_added)
 
     scheduler = ProbeScheduler(
         service_repo=service_repo,
@@ -65,22 +78,31 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         window_cfg=window_cfg,
         publisher=publisher,
     )
+    scheduler_ref.append(scheduler)
+    elector = LeaderElector(
+        connect, on_elected=scheduler.start, on_demoted=scheduler.stop
+    )
 
     app.dependency_overrides[services_api.get_service_repository] = lambda: service_repo
-    app.dependency_overrides[services_api.get_scheduler]          = lambda: scheduler
-    app.dependency_overrides[metrics_api.get_metric_repository]   = lambda: metric_repo
-    app.dependency_overrides[metrics_api.get_notifier]            = lambda: notifier
-    app.dependency_overrides[metrics_api.get_window_config]       = lambda: window_cfg
-    app.dependency_overrides[metrics_api.get_publisher]           = lambda: publisher
-    app.dependency_overrides[ws_api.get_connection_manager]       = lambda: ws_manager
+    app.dependency_overrides[services_api.get_event_bus] = lambda: publisher
+    app.dependency_overrides[metrics_api.get_metric_repository] = lambda: metric_repo
+    app.dependency_overrides[metrics_api.get_notifier] = lambda: notifier
+    app.dependency_overrides[metrics_api.get_window_config] = lambda: window_cfg
+    app.dependency_overrides[metrics_api.get_publisher] = lambda: publisher
+    app.dependency_overrides[ws_api.get_connection_manager] = lambda: ws_manager
 
-    await scheduler.start()
-    logger.info("Lookout backend started — WS hub ready")
+    publisher.start()
+    await publisher.wait_ready(timeout=30)
+    elector.start()
+    app.state.elector = elector
+    app.state.event_bus = publisher
+    logger.info("Lookout backend started — event bus ready, leader election running")
 
     try:
         yield
     finally:
-        await scheduler.stop()
+        await elector.stop()
+        await publisher.stop()
         await close_pool()
         logger.info("Lookout backend stopped")
 
