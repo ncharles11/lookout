@@ -95,6 +95,32 @@ jobs:
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
 
+      - name: Smoke test both images (read-only root, no capabilities, image user)
+        env:
+          BACKEND: ${{ steps.ref.outputs.backend }}:${{ steps.ref.outputs.tag }}
+          FRONTEND: ${{ steps.ref.outputs.frontend }}:${{ steps.ref.outputs.tag }}
+          # The CI service database (timescaledb extension created by the image).
+          DATABASE_URL: postgresql://lookout:ci-only@localhost:5432/lookout
+        run: |
+          set -eu
+          sec="--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges"
+          # Frontend: static files, /healthz, security headers, non-root.
+          docker run -d --name fe $sec -p 18080:8080 "$FRONTEND"
+          # Backend: migration as a one-shot, then the API against the CI database.
+          docker run --rm --network host $sec -e DATABASE_URL "$BACKEND" python -m app.migrate
+          docker run -d --name be --network host $sec -e DATABASE_URL \
+            -e ADMIN_PASSWORD=smoke -e JWT_SECRET=smoke-only-not-a-secret "$BACKEND"
+          for i in $(seq 1 30); do curl -fsS localhost:8000/readyz >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS localhost:8000/healthz && curl -fsS localhost:8000/readyz
+          curl -fsS localhost:18080/healthz
+          curl -fsS -o /dev/null localhost:18080/
+          curl -fsSI localhost:18080/ | grep -qi "x-frame-options: deny"
+          test "$(docker exec fe id -u)" = 101 && test "$(docker exec be id -u)" = 1000
+          echo "smoke OK"
+      - name: Smoke test logs
+        if: always()
+        run: docker logs fe 2>&1 | tail -20; docker logs be 2>&1 | tail -20 || true
+
       - name: Trivy gate, backend (fixable CRITICAL only)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
