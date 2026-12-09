@@ -23,9 +23,10 @@ jobs:
       packages: write
     services:
       # Real PostgreSQL + TimescaleDB for the integration tests
-      # (leader election, LISTEN/NOTIFY, migrations).
+      # (leader election, LISTEN/NOTIFY, migrations). Same PostgreSQL 18 +
+      # TimescaleDB 2.32.2 as the production lookout-db image.
       timescaledb:
-        image: timescale/timescaledb:2.24.0-pg17@sha256:8ab414f7f73fd47dfa643097f1a753e2ac009c70fcb0de5717d0e79d21e7b7d6
+        image: timescale/timescaledb:2.32.2-pg18@sha256:6b38681d5832254df944b5af2afaaacbe624fe51d6a3027d0a6413da4240eedf
         env:
           POSTGRES_DB: lookout
           POSTGRES_USER: lookout
