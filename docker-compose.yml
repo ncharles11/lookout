@@ -22,8 +22,13 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    env_file:
+      - ./backend/.env  # ADMIN_PASSWORD and JWT_SECRET are required
     environment:
       DATABASE_URL: postgresql://lookout:lookout@db:5432/lookout
+      # LAN install: allow probing private addresses. Set false if this
+      # instance is reachable from the Internet (SSRF protection).
+      ALLOW_PRIVATE_TARGETS: "true"
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
 
   frontend:

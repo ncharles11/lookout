@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { Service, ServiceState, WsMessage } from "@/types/lookout";
+import { WS_SUBPROTOCOL, clearToken, tokenAccepted } from "@/lib/auth";
 
 const RECONNECT_DELAY_MS = 3000;
 
@@ -34,7 +35,7 @@ function buildWsUrl(): string {
   return `${proto}://${window.location.host}/ws/v1/dashboard`;
 }
 
-export function Dashboard() {
+export function Dashboard({ token, onLoggedOut }: { token: string; onLoggedOut: () => void }) {
   const [services, setServices] = useState<Map<string, Service>>(new Map());
   const [connected, setConnected] = useState(false);
   const [events, setEvents] = useState<string[]>([]);
@@ -49,10 +50,12 @@ export function Dashboard() {
 
     function connect() {
       if (!alive) return;
-      const ws = new WebSocket(buildWsUrl());
+      const ws = new WebSocket(buildWsUrl(), [WS_SUBPROTOCOL, token]);
       wsRef.current = ws;
+      let opened = false;
 
       ws.onopen = () => {
+        opened = true;
         setConnected(true);
         addEvent("Connected to Lookout backend");
       };
@@ -81,8 +84,14 @@ export function Dashboard() {
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = async () => {
         setConnected(false);
+        // A handshake refused before opening may mean the session expired.
+        if (alive && !opened && !(await tokenAccepted(token))) {
+          clearToken();
+          onLoggedOut();
+          return;
+        }
         if (alive) {
           addEvent(`Disconnected — retrying in ${RECONNECT_DELAY_MS / 1000}s`);
           reconnectTimer.current = setTimeout(connect, RECONNECT_DELAY_MS);
@@ -101,7 +110,7 @@ export function Dashboard() {
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
       wsRef.current?.close();
     };
-  }, []);
+  }, [token, onLoggedOut]);
 
   const serviceList = Array.from(services.values());
 
@@ -126,6 +135,15 @@ export function Dashboard() {
           <span className="text-xs text-[hsl(var(--muted-foreground))]">
             {connected ? "LIVE" : "RECONNECTING"}
           </span>
+          <button
+            onClick={() => {
+              clearToken();
+              onLoggedOut();
+            }}
+            className="ml-4 text-xs uppercase tracking-wider text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--primary))]"
+          >
+            Sign out
+          </button>
         </div>
       </header>
 

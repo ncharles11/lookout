@@ -45,9 +45,4 @@ CREATE TABLE IF NOT EXISTS agent_keys (
     revoked_at  TIMESTAMPTZ
 );
 
--- Development seed: plaintext key = "lookout-dev-key"
--- key_hash = sha256("lookout-dev-key")
-INSERT INTO agent_keys (agent_id, key_hash) VALUES (
-    'dev-agent-01',
-    encode(sha256('lookout-dev-key'::bytea), 'hex')
-) ON CONFLICT (agent_id) DO NOTHING;
+-- No agent key is seeded: create one with POST /api/v1/config/agents (admin).

@@ -1,12 +1,20 @@
 from __future__ import annotations
 
+import hashlib
+import secrets
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+import asyncpg
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
 
-from app.domain.models import Service, ServiceCreate
+from app.api.auth import require_admin
+from app.api.deps import _get_pool
+from app.config import Settings, get_settings
+from app.domain.models import Service, ServiceCreate, ServiceType
 from app.domain.ports.service_repository import ServiceRepository
 from app.infrastructure.prober.scheduler import ProbeScheduler
+from app.infrastructure.prober.target_guard import check_target
 
 
 def get_service_repository() -> ServiceRepository:
@@ -29,7 +37,9 @@ def get_scheduler() -> ProbeScheduler:
     raise NotImplementedError("ProbeScheduler dependency not wired.")
 
 
-router = APIRouter(prefix="/api/v1", tags=["services"])
+router = APIRouter(
+    prefix="/api/v1", tags=["services"], dependencies=[Depends(require_admin)]
+)
 
 
 @router.post(
@@ -41,8 +51,13 @@ async def create_service(
     data: ServiceCreate,
     repo: Annotated[ServiceRepository, Depends(get_service_repository)],
     scheduler: Annotated[ProbeScheduler, Depends(get_scheduler)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> Service:
     """Register a new service to be monitored and start probing it live."""
+    if not settings.ALLOW_PRIVATE_TARGETS and data.type in (ServiceType.HTTP, ServiceType.TCP):
+        refused = await check_target(data.target, data.type.value)
+        if refused is not None:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=refused)
     service = await repo.create(data)
     await scheduler.add_service(service)
     return service
@@ -58,3 +73,36 @@ async def get_services_status(
 ) -> list[Service]:
     """Return all services with their current health state."""
     return await repo.get_all()
+
+
+class AgentKeyCreate(BaseModel):
+    agent_id: str = Field(min_length=1, max_length=100)
+
+
+class AgentKeyCreated(BaseModel):
+    agent_id: str
+    api_key: str  # shown once; only its SHA-256 is stored
+
+
+@router.post(
+    "/config/agents",
+    response_model=AgentKeyCreated,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_agent_key(
+    data: AgentKeyCreate,
+    pool: Annotated[asyncpg.Pool, Depends(_get_pool)],
+) -> AgentKeyCreated:
+    """Create an API key for a push agent. The plaintext key is returned once."""
+    api_key = secrets.token_urlsafe(32)
+    key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    async with pool.acquire() as conn:
+        inserted = await conn.fetchval(
+            "INSERT INTO agent_keys (agent_id, key_hash) VALUES ($1, $2) "
+            "ON CONFLICT (agent_id) DO NOTHING RETURNING agent_id",
+            data.agent_id,
+            key_hash,
+        )
+    if inserted is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="agent_id already exists")
+    return AgentKeyCreated(agent_id=data.agent_id, api_key=api_key)

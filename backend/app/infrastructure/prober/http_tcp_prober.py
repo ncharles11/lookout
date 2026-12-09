@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import httpx
 
 from app.domain.models import Observation, Service, ServiceType
+from app.infrastructure.prober.target_guard import check_target
 
 _HTTP_TIMEOUT_S = 10.0
 _TCP_TIMEOUT_S = 5.0
@@ -15,8 +16,25 @@ _TCP_TIMEOUT_S = 5.0
 class HttpTcpProber:
     """Performs HTTP and TCP black-box probes against a service target."""
 
+    def __init__(self, allow_private_targets: bool = False) -> None:
+        self._allow_private_targets = allow_private_targets
+
     async def probe(self, service: Service) -> Observation:
         """Probe the given service and return an Observation."""
+        if not self._allow_private_targets and service.type in (
+            ServiceType.HTTP,
+            ServiceType.TCP,
+        ):
+            refused = await check_target(service.target or "", service.type.value)
+            if refused is not None:
+                return Observation(
+                    service_id=service.id,
+                    time=datetime.now(timezone.utc),
+                    latency_ms=-1.0,
+                    status_code=None,
+                    is_up=False,
+                    error=f"Probe refused: {refused}",
+                )
         if service.type is ServiceType.HTTP:
             return await self._probe_http(service)
         if service.type is ServiceType.TCP:

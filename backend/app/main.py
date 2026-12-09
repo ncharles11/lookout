@@ -7,6 +7,7 @@ from typing import AsyncIterator
 from fastapi import FastAPI
 from typing_extensions import TypedDict
 
+from app.api import auth as auth_api
 from app.api.v1 import metrics as metrics_api
 from app.api.v1 import services as services_api
 from app.api.v1 import ws as ws_api
@@ -38,7 +39,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     metric_repo = PgMetricRepository(pool)
     service_repo = PgServiceRepository(pool)
-    prober = HttpTcpProber()
+    prober = HttpTcpProber(allow_private_targets=settings.ALLOW_PRIVATE_TARGETS)
 
     notifier = (
         DiscordWebhookNotifier(settings.DISCORD_WEBHOOK_URL)
@@ -86,6 +87,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Lookout", version="0.1.0", lifespan=lifespan)
+    app.include_router(auth_api.router)
     app.include_router(services_api.router)
     app.include_router(metrics_api.router)
     app.include_router(ws_api.router)
